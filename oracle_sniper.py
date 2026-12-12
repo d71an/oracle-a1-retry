@@ -68,13 +68,13 @@ def main():
         "key_content": private_key,
     }
     try:
-        signer = oci.signer.Signer(
-            tenancy=tenancy, user=user, fingerprint=fingerprint,
-            private_key_content=private_key, pass_phrase=None,
-        )
-        compute = oci.core.ComputeClient(config, signer=signer)
-        identity = oci.identity.IdentityClient(config, signer=signer)
-        network = oci.core.VirtualNetworkClient(config, signer=signer)
+        # Jangan bangun Signer manual: SDK versi baru mewajibkan
+        # private_key_file_location. Config dict dengan key_content
+        # sudah cukup, SDK yang membangun signer-nya sendiri.
+        oci.config.validate_config(config)
+        compute = oci.core.ComputeClient(config)
+        identity = oci.identity.IdentityClient(config)
+            network = oci.core.VirtualNetworkClient(config)
     except Exception as e:  # noqa: BLE001 - kunci salah format, dsb.
         log(f"CONFIG SALAH — tidak bisa membangun signer/OCI client: {e}")
         return 2

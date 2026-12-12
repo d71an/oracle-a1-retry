@@ -153,15 +153,27 @@ def main():
             images = compute.list_images(
                 compartment_id=compartment,
                 operating_system="Canonical Ubuntu",
-                operating_system_version="22.04",
                 shape="VM.Standard.A1.Flex",
                 sort_by="TIMECREATED", sort_order="DESC",
             ).data
-            images = [i for i in images if "Minimal" in (i.display_name or "")]
-            if not images:
-                log("CONFIG SALAH — image Ubuntu 22.04 Minimal aarch64 tidak ketemu. "
+            # Nama image tidak selalu mengandung kata "Minimal" untuk
+            # aarch64, jadi saring bertahap: 22.04 + Minimal dulu,
+            # lalu 22.04 aarch64 apa pun. Nama image bukan secret,
+            # aman dicetak ke log untuk diagnosis.
+            names = [i.display_name or "" for i in images]
+            log(f"Image Ubuntu untuk A1.Flex yang tersedia: {names[:10]}")
+            picked = [i for i in images
+                      if "22.04" in (i.display_name or "")
+                      and "Minimal" in (i.display_name or "")]
+            if not picked:
+                picked = [i for i in images
+                          if "22.04" in (i.display_name or "")
+                          and "aarch64" in (i.display_name or "")]
+            if not picked:
+                log("CONFIG SALAH — image Ubuntu 22.04 aarch64 tidak ketemu. "
                     "Isi OCI_IMAGE_ID manual dari console.")
                 return 2
+            images = picked
             image_id = images[0].id
             log(f"Image otomatis: {images[0].display_name}")
         except ServiceError as e:

@@ -19,6 +19,7 @@ Exit code:
 """
 
 import os
+import re
 import sys
 import time
 
@@ -29,6 +30,17 @@ from oci.exceptions import ServiceError
 def env(name, default=""):
     value = os.environ.get(name, default).strip()
     return value
+
+
+def pick(pattern, value):
+    """Ambil potongan yang cocok dari tempelan secret.
+
+    Secret diisi manual dari HP, jadi tempelannya bisa ikut membawa
+    label (mis. 'fingerprint=...'), spasi, atau seluruh config file.
+    Script yang menyesuaikan, bukan Aa yang harus menempel sempurna.
+    """
+    m = re.search(pattern, value or "", re.IGNORECASE | re.DOTALL)
+    return m.group(0).strip() if m else (value or "").strip()
 
 
 def log(msg):
@@ -47,6 +59,19 @@ def main():
     image_id = env("OCI_IMAGE_ID")  # boleh kosong -> dicari otomatis
     instance_name = env("OCI_INSTANCE_NAME", "asentum-validator-auto")
 
+    # Normalisasi tempelan secret (lihat pick() di atas).
+    tenancy = pick(r"ocid1\.tenancy\.oc1\.\.[a-z0-9]+", tenancy)
+    user = pick(r"ocid1\.user\.oc1\.\.[a-z0-9]+", user)
+    fingerprint = pick(r"(?:[0-9a-f]{2}:){15}[0-9a-f]{2}", fingerprint).lower()
+    compartment = pick(r"ocid1\.(?:tenancy|compartment)\.oc1\.\.[a-z0-9]+", compartment)
+    subnet = pick(r"ocid1\.subnet\.oc1\.[a-z0-9-]*\.[a-z0-9]+", subnet)
+    private_key = pick(
+        r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----",
+        private_key)
+    ssh_key = pick(
+        r"(?:ssh-rsa|ssh-ed25519|ecdsa-sha2-nistp\d+)\s+[A-Za-z0-9+/=]+",
+        ssh_key)
+
     missing = [n for n, v in [
         ("OCI_TENANCY_OCID", tenancy),
         ("OCI_USER_OCID", user),
@@ -58,6 +83,26 @@ def main():
     ] if not v]
     if missing:
         log(f"CONFIG SALAH — secret ini belum diisi: {', '.join(missing)}")
+        return 2
+
+    # Cek format tanpa mencetak isi secret: kalau masih salah, log
+    # menyebut nama secret-nya saja supaya sekali baca langsung tahu
+    # mana yang harus diperbaiki, tanpa bolak-balik screenshot.
+    bad_format = [n for n, v, pat in [
+        ("OCI_TENANCY_OCID", tenancy, r"ocid1\.tenancy\.oc1\.\.[a-z0-9]+$"),
+        ("OCI_USER_OCID", user, r"ocid1\.user\.oc1\.\.[a-z0-9]+$"),
+        ("OCI_FINGERPRINT", fingerprint, r"(?:[0-9a-f]{2}:){15}[0-9a-f]{2}$"),
+        ("OCI_PRIVATE_KEY", private_key,
+         r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*-----END [A-Z ]*PRIVATE KEY-----$"),
+        ("OCI_COMPARTMENT_OCID", compartment,
+         r"ocid1\.(?:tenancy|compartment)\.oc1\.\.[a-z0-9]+$"),
+        ("OCI_SUBNET_OCID", subnet, r"ocid1\.subnet\.oc1\.[a-z0-9-]*\.[a-z0-9]+$"),
+        ("OCI_SSH_PUBLIC_KEY", ssh_key,
+         r"(?:ssh-rsa|ssh-ed25519|ecdsa-sha2-nistp\d+)\s+[A-Za-z0-9+/=]+$"),
+    ] if not re.fullmatch(pat, v, re.IGNORECASE | re.DOTALL)]
+    if bad_format:
+        log("CONFIG SALAH — format secret ini tidak dikenali: "
+            f"{', '.join(bad_format)}. Perbaiki secret itu saja.")
         return 2
 
     config = {

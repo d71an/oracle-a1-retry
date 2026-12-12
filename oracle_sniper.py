@@ -74,7 +74,7 @@ def main():
         oci.config.validate_config(config)
         compute = oci.core.ComputeClient(config)
         identity = oci.identity.IdentityClient(config)
-            network = oci.core.VirtualNetworkClient(config)
+        network = oci.core.VirtualNetworkClient(config)
     except Exception as e:  # noqa: BLE001 - kunci salah format, dsb.
         log(f"CONFIG SALAH — tidak bisa membangun signer/OCI client: {e}")
         return 2
